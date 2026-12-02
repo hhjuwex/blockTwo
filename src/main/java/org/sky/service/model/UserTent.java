@@ -11,7 +11,7 @@ public class UserTent extends Tent {
     }
 
     @Override
-    public double calculateFinalPrice() {
+    protected double calculatePriceBeforeDiscount() {
 
         double totalPrice = getPriceWithSize();
 

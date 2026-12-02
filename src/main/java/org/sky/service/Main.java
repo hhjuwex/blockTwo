@@ -4,13 +4,18 @@ import org.sky.service.billing.CampingStore;
 import org.sky.service.exception.DuplicateSubscriptionException;
 import org.sky.service.exception.InsufficientFundsException;
 import org.sky.service.exception.InvalidEmailException;
+import org.sky.service.exception.InvalidPromoCodeException;
 import org.sky.service.exception.InvalidSubscriptionException;
+import org.sky.service.exception.PromoCodeExpiredException;
 import org.sky.service.exception.SubscriptionNotFoundException;
 import org.sky.service.model.CorporateTent;
+import org.sky.service.model.PromoCode;
 import org.sky.service.model.SleepingBag;
 import org.sky.service.model.Tent;
 import org.sky.service.model.UserTent;
 import org.sky.service.service.impl.EmailNotification;
+
+import java.time.LocalDate;
 
 public class Main {
 
@@ -39,6 +44,8 @@ public class Main {
 
         userTent.addBag(warmBag, true);
         userTent.addBag(summerBag);
+        LocalDate today = LocalDate.now();
+        userTent.setAppliedPromo(new PromoCode("CAMP20", 20, today.plusDays(7)));
 
         // Корпоративный клиент
         Tent corporateTent = new CorporateTent(
@@ -77,14 +84,14 @@ public class Main {
 
         // 1: успешная оплата
 
-        System.out.println("\n1: Успешная оплата");
+        System.out.println("\n1: Успешная оплата (CAMP20 даёт скидку 20% для Family Tent)");
 
         try {
             store.processPaymentByEmail("ivan@mail.ru");
             store.processPaymentByEmail("tour@camp.ru");
 
         } catch (SubscriptionNotFoundException |
-                 InsufficientFundsException e) {
+                 InsufficientFundsException | PromoCodeExpiredException e) {
 
             System.out.println("[ERROR] " + e.getMessage());
         }
@@ -97,7 +104,7 @@ public class Main {
             store.processPaymentByEmail("fake@mail.com");
 
         } catch (SubscriptionNotFoundException |
-                 InsufficientFundsException e) {
+                 InsufficientFundsException | PromoCodeExpiredException e) {
 
             System.out.println("[CAUGHT EXCEPTION] " + e.getMessage());
         }
@@ -159,7 +166,7 @@ public class Main {
             store.processPaymentByEmail("poor@mail.ru");
 
         } catch (InsufficientFundsException |
-                 SubscriptionNotFoundException e) {
+                 SubscriptionNotFoundException | PromoCodeExpiredException e) {
 
             System.out.println("[CAUGHT EXCEPTION] " + e.getMessage());
 
@@ -177,6 +184,25 @@ public class Main {
         } catch (IllegalArgumentException e) {
 
             System.out.println("[CAUGHT EXCEPTION] " + e.getMessage());
+        }
+
+        System.out.println("\n8: Некорректный промокод");
+        try {
+            new PromoCode("CAMP 20", 20);
+        } catch (InvalidPromoCodeException e) {
+            System.out.println("[CAUGHT EXCEPTION] " + e.getMessage());
+        }
+
+        System.out.println("\n9: Оплата с просроченным промокодом");
+        userTent.setAppliedPromo(new PromoCode("OLD50", 50, today.minusDays(1)));
+        try {
+            store.processPaymentByEmail("ivan@mail.ru");
+        } catch (PromoCodeExpiredException e) {
+            System.out.println("[CAUGHT EXCEPTION] " + e.getMessage());
+            System.out.printf("Баланс после отказа: %.2f руб.%n",
+                    store.getBalance("ivan@mail.ru"));
+        } catch (SubscriptionNotFoundException | InsufficientFundsException e) {
+            System.out.println("[ERROR] " + e.getMessage());
         }
 
         // Статистика

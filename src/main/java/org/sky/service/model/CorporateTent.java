@@ -22,7 +22,7 @@ public class CorporateTent extends Tent {
     }
 
     @Override
-    public double calculateFinalPrice() {
+    protected double calculatePriceBeforeDiscount() {
 
         double totalPrice = getPriceWithSize() * tentsCount;
 
