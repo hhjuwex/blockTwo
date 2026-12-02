@@ -4,7 +4,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.sky.service.exception.DuplicateSubscriptionException;
+import org.sky.service.exception.InvalidPromoCodeException;
 import org.sky.service.exception.InvalidSubscriptionException;
+import org.sky.service.exception.PromoCodeExpiredException;
 import org.sky.service.exception.SubscriptionNotFoundException;
 import org.sky.service.model.CorporateTent;
 import org.sky.service.model.PromoCode;
@@ -13,6 +15,9 @@ import org.sky.service.model.Tent;
 import org.sky.service.model.UserTent;
 import org.sky.service.service.impl.EmailNotification;
 
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 
@@ -51,6 +56,85 @@ class CampingStoreTest {
         // Assert
         assertEquals(4800.0, actualPrice, 0.01,
                 "Итоговая цена должна учитывать размер, услуги и скидку 20%");
+    }
+
+    @Test
+    void shouldValidateCodeAndDiscountInConstructorAndBuilder() {
+        for (String code : new String[]{null, "", " ", "CAMP 20", "CAMP\t20", "CAMP\u00A020"}) {
+            assertThrows(InvalidPromoCodeException.class, () -> new PromoCode(code, 20));
+            assertThrows(InvalidPromoCodeException.class, () ->
+                    PromoCode.builder().code(code).discountPercent(20).build());
+        }
+
+        PromoCode promo = new PromoCode("CAMP20", 20);
+        for (double discount : new double[]{-1, 101, Double.NaN,
+                Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY}) {
+            assertThrows(InvalidPromoCodeException.class, () -> new PromoCode("CAMP", discount));
+            assertThrows(InvalidPromoCodeException.class, () ->
+                    PromoCode.builder().code("CAMP").discountPercent(discount).build());
+            assertThrows(InvalidPromoCodeException.class, () -> promo.setDiscountPercent(discount));
+        }
+
+        assertEquals(20.0, promo.getDiscountPercent());
+        assertEquals(0.0, new PromoCode("CAMP0", 0).getDiscountPercent());
+        assertEquals(100.0,
+                PromoCode.builder().code("CAMP100").discountPercent(100).build().getDiscountPercent());
+    }
+
+    @Test
+    void shouldApplyDiscountOnExpirationDate() throws Exception {
+        LocalDate expirationDate = LocalDate.of(2026, 6, 30);
+        Clock clock = Clock.fixed(expirationDate.atStartOfDay(ZoneOffset.UTC).toInstant(),
+                ZoneOffset.UTC);
+        CampingStore datedStore = new CampingStore(new EmailNotification(), clock);
+        Tent tent = new UserTent("Family Tent", 1000);
+        tent.setAppliedPromo(PromoCode.builder()
+                .code("CAMP20")
+                .discountPercent(20)
+                .expirationDate(expirationDate)
+                .build());
+        String email = "valid@test.ru";
+        datedStore.registerTent(email, tent);
+        datedStore.addFunds(email, 1000);
+
+        datedStore.processPaymentByEmail(email);
+
+        assertEquals(200.0, datedStore.getBalance(email), 0.01);
+    }
+
+    @Test
+    void shouldRejectPreviouslyAssignedPromoAfterExpirationWithoutCharging() throws Exception {
+        LocalDate expirationDate = LocalDate.now().plusDays(2);
+        Clock clock = Clock.fixed(expirationDate.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant(),
+                ZoneOffset.UTC);
+        CampingStore datedStore = new CampingStore(new EmailNotification(), clock);
+        Tent tent = UserTent.builder()
+                .name("Family Tent")
+                .basePrice(1000)
+                .size("2-person")
+                .appliedPromo(new PromoCode("CAMP20", 20, expirationDate))
+                .build();
+        String email = "expired@test.ru";
+        datedStore.registerTent(email, tent);
+        datedStore.addFunds(email, 1000);
+        int ordersBefore = CampingStore.getTotalOrdersCount();
+        double revenueBefore = CampingStore.getTotalRevenue();
+
+        assertEquals(800.0, tent.calculateFinalPrice(), 0.01);
+        assertThrows(PromoCodeExpiredException.class, () -> datedStore.processPaymentByEmail(email));
+        assertEquals(1000.0, datedStore.getBalance(email), 0.01);
+        assertEquals(ordersBefore, CampingStore.getTotalOrdersCount());
+        assertEquals(revenueBefore, CampingStore.getTotalRevenue());
+    }
+
+    @Test
+    void shouldIgnoreExpiredDiscountInStreamForecast() throws Exception {
+        Tent tent = new UserTent("Family Tent", 1000);
+        tent.setAppliedPromo(new PromoCode("OLD20", 20, LocalDate.now().minusDays(1)));
+        store.registerTent("expired@test.ru", tent);
+
+        assertEquals(1000.0, store.calculateTotalRevenue(), 0.01);
+        assertEquals(List.of(tent), store.findVipClients(900.0));
     }
 
     @Test

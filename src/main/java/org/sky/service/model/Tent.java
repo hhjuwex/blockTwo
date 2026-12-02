@@ -6,7 +6,9 @@ import lombok.Setter;
 import lombok.ToString;
 import lombok.experimental.SuperBuilder;
 import org.sky.service.exception.InvalidSubscriptionException;
+import org.sky.service.exception.PromoCodeExpiredException;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -58,8 +60,36 @@ public abstract class Tent {
         this(name, basePrice, "2-person");
     }
 
-    // Основной метод расчета стоимости
-    public abstract double calculateFinalPrice();
+    // Прогноз стоимости учитывает только действующий промокод.
+    public final double calculateFinalPrice() {
+        PromoCode promo = appliedPromo;
+        if (promo != null && promo.isExpiredOn(LocalDate.now())) {
+            promo = null;
+        }
+        return calculateFinalPrice(promo);
+    }
+
+    // При оплате просроченный промокод останавливает заказ.
+    public final double calculatePaymentPrice(LocalDate paymentDate)
+            throws PromoCodeExpiredException {
+        PromoCode promo = appliedPromo;
+        if (promo != null && promo.isExpiredOn(paymentDate)) {
+            throw new PromoCodeExpiredException(
+                    "Срок действия промокода " + promo.getCode() + " истёк."
+            );
+        }
+        return calculateFinalPrice(promo);
+    }
+
+    private double calculateFinalPrice(PromoCode promo) {
+        double totalPrice = calculatePriceBeforeDiscount();
+        if (promo != null) {
+            totalPrice *= 1.0 - promo.getDiscountPercent() / 100.0;
+        }
+        return Math.round(totalPrice * 100.0) / 100.0;
+    }
+
+    protected abstract double calculatePriceBeforeDiscount();
 
     protected double getPriceWithSize() {
         return basePrice * getSizeCoefficient();
@@ -88,16 +118,6 @@ public abstract class Tent {
         return appliedBags.stream()
                 .mapToDouble(SleepingBag::getBasePrice)
                 .sum();
-    }
-
-    // Применение скидки по промокоду
-    protected double applyPromoDiscount(double totalPrice) {
-        if (appliedPromo != null) {
-            double discount = appliedPromo.getDiscountPercent() / 100.0;
-            return totalPrice * (1.0 - discount);
-        }
-
-        return totalPrice;
     }
 
     // Добавление обычного спальника

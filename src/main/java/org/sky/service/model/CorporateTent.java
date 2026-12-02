@@ -29,11 +29,7 @@ public class CorporateTent extends Tent {
     }
 
     @Override
-    public double calculateFinalPrice() {
-
-        double totalPrice = getPriceWithSize() * tentsCount
-                + calculateBagsTotal();
-
-        return Math.round(applyPromoDiscount(totalPrice) * 100.0) / 100.0;
+    protected double calculatePriceBeforeDiscount() {
+        return getPriceWithSize() * tentsCount + calculateBagsTotal();
     }
 }

@@ -16,10 +16,7 @@ public class UserTent extends Tent {
     }
 
     @Override
-    public double calculateFinalPrice() {
-
-        double totalPrice = getPriceWithSize() + calculateBagsTotal();
-
-        return Math.round(applyPromoDiscount(totalPrice) * 100.0) / 100.0;
+    protected double calculatePriceBeforeDiscount() {
+        return getPriceWithSize() + calculateBagsTotal();
     }
 }

@@ -3,11 +3,14 @@ package org.sky.service.billing;
 import org.sky.service.exception.DuplicateSubscriptionException;
 import org.sky.service.exception.InsufficientFundsException;
 import org.sky.service.exception.InvalidEmailException;
+import org.sky.service.exception.PromoCodeExpiredException;
 import org.sky.service.exception.SubscriptionNotFoundException;
 import org.sky.service.model.SleepingBag;
 import org.sky.service.model.Tent;
 import org.sky.service.service.NotificationService;
 
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -31,9 +34,15 @@ public class CampingStore {
     private final Map<String, Double> balances = new HashMap<>();
 
     private final NotificationService notificationService;
+    private final Clock clock;
 
     public CampingStore(NotificationService notificationService) {
+        this(notificationService, Clock.systemDefaultZone());
+    }
+
+    CampingStore(NotificationService notificationService, Clock clock) {
         this.notificationService = notificationService;
+        this.clock = clock;
     }
 
     // Регистрация клиента
@@ -89,7 +98,7 @@ public class CampingStore {
     // Проведение оплаты по Email
     public void processPaymentByEmail(String email)
             throws SubscriptionNotFoundException,
-            InsufficientFundsException {
+            InsufficientFundsException, PromoCodeExpiredException {
 
         String normalizedEmail = normalizeEmail(email);
 
@@ -103,7 +112,7 @@ public class CampingStore {
         }
 
         // Рассчитываем стоимость всей аренды
-        double finalPrice = tent.calculateFinalPrice();
+        double finalPrice = tent.calculatePaymentPrice(LocalDate.now(clock));
 
         double balance = balances.get(normalizedEmail);
 

@@ -5,6 +5,7 @@ import org.sky.service.billing.CampingStore;
 import org.sky.service.exception.DuplicateSubscriptionException;
 import org.sky.service.exception.InsufficientFundsException;
 import org.sky.service.exception.InvalidSubscriptionException;
+import org.sky.service.exception.PromoCodeExpiredException;
 import org.sky.service.exception.SubscriptionNotFoundException;
 import org.sky.service.model.CorporateTent;
 import org.sky.service.model.PromoCode;
@@ -73,7 +74,7 @@ public class Main {
             store.processPaymentByEmail(existingEmail);
 
         } catch (SubscriptionNotFoundException |
-                 InsufficientFundsException e) {
+                 InsufficientFundsException | PromoCodeExpiredException e) {
 
             System.out.println("[ERROR] " + e.getMessage());
         }
@@ -83,7 +84,7 @@ public class Main {
             store.processPaymentByEmail("fake@mail.com");
 
         } catch (SubscriptionNotFoundException |
-                 InsufficientFundsException e) {
+                 InsufficientFundsException | PromoCodeExpiredException e) {
 
             System.out.println("[CAUGHT EXCEPTION] " + e.getMessage());
         }
@@ -121,7 +122,7 @@ public class Main {
 
         } catch (InsufficientFundsException |
                  SubscriptionNotFoundException |
-                 DuplicateSubscriptionException e) {
+                 DuplicateSubscriptionException | PromoCodeExpiredException e) {
 
             System.out.println("[CAUGHT EXCEPTION] " + e.getMessage());
 
@@ -149,7 +150,7 @@ public class Main {
         for (int i = 0; i < count; i++) {
 
             String email = i + "_" + emailFaker.internet().emailAddress();
-            String name = faker.commerce().productName();
+            String name = faker.name().fullName();
             String size = sizes[faker.random().nextInt(sizes.length)];
             double basePrice = faker.number().randomDouble(2, 1500, 6000);
 
