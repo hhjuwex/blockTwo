@@ -1,0 +1,47 @@
+@baseUrl = http://127.0.0.1:8080
+@email = lab5.demo@example.test
+
+### Регистрация корпоративной аренды (201)
+POST {{baseUrl}}/api/subscriptions
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "phone": "+79000000000",
+  "name": "Турклуб",
+  "type": "CORPORATE",
+  "size": "4-person",
+  "basePrice": 2000,
+  "tentsCount": 3,
+  "bags": [
+    {"name": "Летний спальник", "price": 400},
+    {"name": "Семейный спальник", "price": 700}
+  ]
+}
+
+### Список аренд (200)
+GET {{baseUrl}}/api/subscriptions
+
+### VIP-клиенты с чеком выше порога (200)
+GET {{baseUrl}}/api/subscriptions/vip?min=10000
+
+### Пополнение баланса новой аренды (200)
+POST {{baseUrl}}/api/billing/deposit
+Content-Type: application/json
+
+{"email": "{{email}}", "amount": 15000}
+
+### Оплата и постановка чека в очередь (200)
+POST {{baseUrl}}/api/billing/pay
+Content-Type: application/json
+
+{"email": "{{email}}"}
+
+### Оплата по отсутствующему email (404)
+POST {{baseUrl}}/api/billing/pay
+Content-Type: application/json
+
+{"email": "missing@example.test"}
+
+### Ошибка ввода порога VIP (400)
+GET {{baseUrl}}/api/subscriptions/vip?min=abc

@@ -18,14 +18,17 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.DoubleAdder;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public class CampingStore {
 
-    private static int totalOrdersCount = 0;
-    private static double totalRevenue = 0;
+    // Сервер может провести несколько оплат одновременно, поэтому счётчики атомарные.
+    private static final AtomicInteger totalOrdersCount = new AtomicInteger();
+    private static final DoubleAdder totalRevenue = new DoubleAdder();
 
     private static final Pattern EMAIL_PATTERN = Pattern.compile(
             "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$"
@@ -133,8 +136,8 @@ public class CampingStore {
         }
 
         // Обновляем глобальную статистику
-        totalRevenue += finalPrice;
-        totalOrdersCount++;
+        totalRevenue.add(finalPrice);
+        totalOrdersCount.incrementAndGet();
 
         System.out.printf(
                 "Оплата прошла. Палатка: %s | Размер: %s | К оплате: %.2f%n",
@@ -192,8 +195,13 @@ public class CampingStore {
 
     // 1. Поиск VIP-клиентов с чеком выше заданной суммы
     public List<Tent> findVipClients(double minAmount) {
-        return tents()
-                .filter(tent -> tent.calculateFinalPrice() > minAmount)
+        return findVipRentals(minAmount).stream().map(Rental::tent).toList();
+    }
+
+    // Для веб-ответа нужны ещё контакты, поэтому фильтруем целые записи об аренде.
+    public List<Rental> findVipRentals(double minAmount) {
+        return getRentals().stream()
+                .filter(rental -> rental.tent().calculateFinalPrice() > minAmount)
                 .toList();
     }
 
@@ -219,11 +227,11 @@ public class CampingStore {
     }
 
     public static int getTotalOrdersCount() {
-        return totalOrdersCount;
+        return totalOrdersCount.get();
     }
 
     public static double getTotalRevenue() {
-        return totalRevenue;
+        return totalRevenue.sum();
     }
 
     public static void printGlobalStats() {
@@ -232,9 +240,9 @@ public class CampingStore {
         System.out.println("==================================================");
         System.out.println("              ГЛОБАЛЬНАЯ СТАТИСТИКА");
         System.out.println("==================================================");
-        System.out.println("Всего заказов: " + totalOrdersCount);
+        System.out.println("Всего заказов: " + getTotalOrdersCount());
         System.out.println(
-                "Выручка: " + Math.round(totalRevenue * 100.0) / 100.0
+                "Выручка: " + Math.round(getTotalRevenue() * 100.0) / 100.0
         );
         System.out.println("==================================================");
     }
