@@ -13,6 +13,7 @@ import org.sky.service.model.PromoCode;
 import org.sky.service.model.SleepingBag;
 import org.sky.service.model.Tent;
 import org.sky.service.model.UserTent;
+import org.sky.service.repository.TentRepository;
 import org.sky.service.service.impl.EmailNotification;
 
 import java.time.Clock;
@@ -20,6 +21,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -29,11 +31,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CampingStoreTest {
 
     private CampingStore store;
+    private TentRepository repository;
 
     // Выполняется перед каждым тестом, создавая чистую базу
     @BeforeEach
     void setUp() {
-        store = new CampingStore(new EmailNotification());
+        repository = new TentRepository("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
+        repository.initDatabase();
+        store = new CampingStore(new EmailNotification(), repository);
     }
 
     @Test
@@ -86,7 +91,7 @@ class CampingStoreTest {
         LocalDate expirationDate = LocalDate.of(2026, 6, 30);
         Clock clock = Clock.fixed(expirationDate.atStartOfDay(ZoneOffset.UTC).toInstant(),
                 ZoneOffset.UTC);
-        CampingStore datedStore = new CampingStore(new EmailNotification(), clock);
+        CampingStore datedStore = new CampingStore(new EmailNotification(), repository, clock);
         Tent tent = new UserTent("Family Tent", 1000);
         tent.setAppliedPromo(PromoCode.builder()
                 .code("CAMP20")
@@ -107,7 +112,7 @@ class CampingStoreTest {
         LocalDate expirationDate = LocalDate.now().plusDays(2);
         Clock clock = Clock.fixed(expirationDate.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant(),
                 ZoneOffset.UTC);
-        CampingStore datedStore = new CampingStore(new EmailNotification(), clock);
+        CampingStore datedStore = new CampingStore(new EmailNotification(), repository, clock);
         Tent tent = UserTent.builder()
                 .name("Family Tent")
                 .basePrice(1000)
@@ -134,7 +139,8 @@ class CampingStoreTest {
         store.registerTent("expired@test.ru", tent);
 
         assertEquals(1000.0, store.calculateTotalRevenue(), 0.01);
-        assertEquals(List.of(tent), store.findVipClients(900.0));
+        assertEquals(List.of(tent.getName()),
+                store.findVipClients(900.0).stream().map(Tent::getName).toList());
     }
 
     @Test
@@ -184,9 +190,9 @@ class CampingStoreTest {
         // Assert
         assertEquals(2, vipClients.size(),
                 "В списке должно быть ровно 2 VIP-клиента");
-        assertFalse(vipClients.contains(regularTent),
+        assertFalse(vipClients.stream().anyMatch(tent -> tent.getName().equals(regularTent.getName())),
                 "Палатка с чеком 2000 руб. не должна попасть в VIP");
-        assertTrue(vipClients.contains(vipTent),
+        assertTrue(vipClients.stream().anyMatch(tent -> tent.getName().equals(vipTent.getName())),
                 "VIP-клиент должен быть в списке");
     }
 

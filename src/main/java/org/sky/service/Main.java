@@ -2,208 +2,177 @@ package org.sky.service;
 
 import net.datafaker.Faker;
 import org.sky.service.billing.CampingStore;
+import org.sky.service.exception.DataAccessException;
 import org.sky.service.exception.DuplicateSubscriptionException;
 import org.sky.service.exception.InsufficientFundsException;
+import org.sky.service.exception.InvalidEmailException;
 import org.sky.service.exception.InvalidSubscriptionException;
 import org.sky.service.exception.PromoCodeExpiredException;
 import org.sky.service.exception.SubscriptionNotFoundException;
 import org.sky.service.model.CorporateTent;
 import org.sky.service.model.PromoCode;
+import org.sky.service.model.Rental;
 import org.sky.service.model.SleepingBag;
 import org.sky.service.model.Tent;
 import org.sky.service.model.UserTent;
+import org.sky.service.repository.TentRepository;
 import org.sky.service.service.impl.EmailNotification;
+import org.sky.service.service.impl.SmsNotification;
 
+import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 public class Main {
+    private static final String JDBC_URL = "jdbc:h2:./data/camping_store_db";
+    private static final String EMPTY_BALANCE_EMAIL = "balance.demo@example.test";
+    private static final String EXPIRED_PROMO_EMAIL = "promo.demo@example.test";
 
     public static void main(String[] args) {
-
         System.out.println("Аренда туристического снаряжения");
-        System.out.println();
+        try {
+            TentRepository repository = new TentRepository(JDBC_URL);
+            repository.initDatabase();
+            CampingStore store = new CampingStore(new EmailNotification(), repository);
+            List<String> flags = Arrays.asList(args);
 
-        CampingStore store = new CampingStore(
-                new EmailNotification()
-        );
+            // Первый запуск с --seed наполняет базу. Без флага читаем то, что уже есть в файле.
+            if (flags.contains("--seed") && store.getRentals().isEmpty()) {
+                generateTestUsers(store, 50);
+            } else {
+                System.out.println("Читаем данные из файла H2 без генерации.");
+            }
 
-        // 1. Генерация 50 клиентов через Datafaker
-        generateTestUsers(store, 50);
+            printAnalytics(store);
+            if (flags.contains("--demo-payments")) {
+                demonstratePayments(store);
+            }
+        } catch (DataAccessException e) {
+            System.err.println("[БД] " + e.getMessage());
+            System.exit(1);
+        }
+    }
 
-        // 2. Аналитика через Stream API
+    private static void printAnalytics(CampingStore store) {
         System.out.println("\n--- АНАЛИТИКА STREAM API ---");
+        System.out.println("Всего записей в базе: " + store.getRentals().size());
+        System.out.printf("Прогнозируемая выручка: %.2f руб.%n", store.calculateTotalRevenue());
+        System.out.println("Палаток размера 4-person: " + store.countBySize("4-person"));
 
-        System.out.println("Всего записей в базе: "
-                + store.getDatabase().size());
-        System.out.println("Прогнозируемая выручка: "
-                + store.calculateTotalRevenue() + " руб.");
-        System.out.println("Палаток размера 4-person: "
-                + store.countBySize("4-person"));
-
-        // Поиск VIP-клиентов (чек > 10000 руб.)
         List<Tent> vipClients = store.findVipClients(10000.0);
-        System.out.println("VIP-клиентов (чек > 10000 руб.): "
-                + vipClients.size());
-
-        vipClients.stream()
-                .limit(5)
-                .forEach(tent -> System.out.printf(
-                        "  * %s [%s] — %.2f руб. (услуг: %d)%n",
-                        tent.getName(),
-                        tent.getSize(),
-                        tent.calculateFinalPrice(),
-                        tent.getAppliedBags().size()
-                ));
-
-        // Группировка по размерам палаток
-        System.out.println("\nРаспределение по размерам:");
-        Map<String, List<Tent>> grouped = store.groupTentsBySize();
-        grouped.forEach((size, tents) -> System.out.printf(
-                "  - Размер %s: %d шт.%n", size, tents.size()
+        System.out.println("VIP-клиентов (чек > 10000 руб.): " + vipClients.size());
+        vipClients.stream().limit(5).forEach(tent -> System.out.printf(
+                "  * %s [%s] — %.2f руб. (услуг: %d)%n",
+                tent.getName(), tent.getSize(), tent.calculateFinalPrice(), tent.getAppliedBags().size()
         ));
 
-        // 3. Демонстрация оплаты и обработки исключений
+        System.out.println("\nРаспределение по размерам:");
+        store.groupTentsBySize().forEach((size, tents) ->
+                System.out.printf("  - Размер %s: %d шт.%n", size, tents.size()));
+    }
+
+    // Оплату запускаем отдельно, чтобы при обычном просмотре не списывать деньги.
+    private static void demonstratePayments(CampingStore store) {
+        List<Rental> rentals = store.getRentals();
+        if (rentals.isEmpty()) {
+            System.out.println("В базе пока нет клиентов. Запустите с --seed.");
+            return;
+        }
+
         System.out.println("\n=== ОПЛАТА И ОБРАБОТКА ИСКЛЮЧЕНИЙ ===");
-
-        // 3.1: успешная оплата первого сгенерированного клиента
-        try {
-            String existingEmail = store.getDatabase().keySet()
-                    .iterator().next();
-            store.processPaymentByEmail(existingEmail);
-
-        } catch (SubscriptionNotFoundException |
-                 InsufficientFundsException | PromoCodeExpiredException e) {
-
-            System.out.println("[ERROR] " + e.getMessage());
+        Rental first = rentals.get(0);
+        for (String email : List.of(first.email(), "missing@example.test",
+                EMPTY_BALANCE_EMAIL, EXPIRED_PROMO_EMAIL)) {
+            try {
+                store.processPaymentByEmail(email);
+            } catch (SubscriptionNotFoundException | InsufficientFundsException | PromoCodeExpiredException e) {
+                System.out.println("[Перехвачено] " + e.getMessage());
+            }
         }
 
-        // 3.2: несуществующий Email
         try {
-            store.processPaymentByEmail("fake@mail.com");
-
-        } catch (SubscriptionNotFoundException |
-                 InsufficientFundsException | PromoCodeExpiredException e) {
-
-            System.out.println("[CAUGHT EXCEPTION] " + e.getMessage());
-        }
-
-        // 3.3: некорректная цена палатки
-        try {
-            new UserTent("Broken Tent", -500, "2-person");
-
-        } catch (InvalidSubscriptionException e) {
-
-            System.out.println("[CAUGHT EXCEPTION] " + e.getMessage());
-        }
-
-        // 3.4: дубликат регистрации
-        try {
-            String existingEmail = store.getDatabase().keySet()
-                    .iterator().next();
-            store.registerTent(
-                    existingEmail,
-                    new UserTent("Another Tent", 2000)
-            );
-
+            store.registerTent(first.email(), first.phone(), new UserTent("Duplicate", 2000));
         } catch (DuplicateSubscriptionException e) {
-
-            System.out.println("[CAUGHT EXCEPTION] " + e.getMessage());
+            System.out.println("[Перехвачено] " + e.getMessage());
         }
 
-        // 3.5: недостаточно средств (регистрируем клиента без баланса)
         try {
-            store.registerTent(
-                    "poor@mail.ru",
-                    new UserTent("Small Tent", 2000, "2-person")
-            );
-            store.processPaymentByEmail("poor@mail.ru");
-
-        } catch (InsufficientFundsException |
-                 SubscriptionNotFoundException |
-                 DuplicateSubscriptionException | PromoCodeExpiredException e) {
-
-            System.out.println("[CAUGHT EXCEPTION] " + e.getMessage());
-
-        } finally {
-            System.out.println("Проверка оплаты завершена.");
+            // Даже если палатка создана через Builder, отрицательную цену не запишем.
+            Tent broken = UserTent.builder().name("Broken Tent").basePrice(-500).size("2-person").build();
+            store.registerTent("broken@example.test", "+79000000000", broken);
+        } catch (InvalidSubscriptionException | DuplicateSubscriptionException e) {
+            System.out.println("[Перехвачено] " + e.getMessage());
         }
 
-        // Итоговая статистика оплат
-        CampingStore.printGlobalStats();
+        try {
+            store.registerTent("неверный-email", new UserTent("Small Tent", 2000));
+        } catch (InvalidEmailException | DuplicateSubscriptionException e) {
+            System.out.println("[Перехвачено] " + e.getMessage());
+        }
 
-        System.out.println("\nEnd");
+        // Для примера читаем из базы оба контакта и отправляем напоминание нескольким клиентам.
+        EmailNotification emailNotification = new EmailNotification();
+        SmsNotification smsNotification = new SmsNotification();
+        rentals.stream().filter(rental -> rental.phone() != null).limit(3).forEach(rental -> {
+            String message = "Напоминание об аренде для " + rental.tent().getName();
+            emailNotification.sendNotification(message, rental.email());
+            smsNotification.sendNotification(message, rental.phone());
+        });
+
+        CampingStore.printGlobalStats();
     }
 
     // Метод-генератор тестовых клиентов с помощью библиотеки datafaker
     private static void generateTestUsers(CampingStore store, int count) {
-
         Faker faker = new Faker(new Locale("ru"));
-        // Отдельный Faker с латиницей для валидных Email-адресов
         Faker emailFaker = new Faker();
         String[] sizes = {"2-person", "4-person", "CampingTent"};
-        String[] bagNames = {
-                "Warm Bag", "Summer Bag", "Ultra Light Bag", "Family Bag"
-        };
+        String[] bagNames = {"Warm Bag", "Summer Bag", "Ultra Light Bag", "Family Bag"};
 
         for (int i = 0; i < count; i++) {
-
             String email = i + "_" + emailFaker.internet().emailAddress();
-            String name = faker.name().fullName();
+            String phone = "+79" + faker.number().digits(9);
             String size = sizes[faker.random().nextInt(sizes.length)];
             double basePrice = faker.number().randomDouble(2, 1500, 6000);
-
             Tent tent;
 
-            // Каждый 5-й клиент корпоративный
             if (i % 5 == 0) {
-                tent = CorporateTent.builder()
-                        .name(name)
-                        .basePrice(basePrice)
-                        .size(size)
-                        .tentsCount(faker.number().numberBetween(2, 10))
-                        .build();
-
+                tent = new CorporateTent(faker.company().name(), basePrice, size,
+                        faker.number().numberBetween(2, 10));
             } else {
-                tent = UserTent.builder()
-                        .name(name)
-                        .basePrice(basePrice)
-                        .size(size)
-                        .build();
-
-                // От 1 до 3 случайных спальных мешков
+                tent = new UserTent(faker.name().fullName(), basePrice, size);
                 int bagsCount = faker.number().numberBetween(1, 4);
                 for (int j = 0; j < bagsCount; j++) {
                     tent.addBag(new SleepingBag(
                             bagNames[faker.random().nextInt(bagNames.length)],
-                            faker.number().numberBetween(300, 1200)
-                    ));
+                            faker.number().numberBetween(300, 1200)));
                 }
-
-                // С вероятностью 50% применяем промокод
                 if (faker.bool().bool()) {
-                    tent.setAppliedPromo(PromoCode.builder()
-                            .code("CAMP" + faker.number().digits(2))
-                            .discountPercent(
-                                    faker.number().numberBetween(10, 30))
-                            .build());
+                    tent.setAppliedPromo(new PromoCode("CAMP" + faker.number().digits(2),
+                            faker.number().numberBetween(10, 30)));
                 }
+            }
+
+            // Два контакта легко найти при показе ошибок оплаты.
+            if (i == count - 2) {
+                email = EXPIRED_PROMO_EMAIL;
+                tent.setAppliedPromo(new PromoCode("OLD20", 20, LocalDate.now().minusDays(1)));
+            }
+            if (i == count - 1) {
+                email = EMPTY_BALANCE_EMAIL;
             }
 
             try {
-                store.registerTent(email, tent);
-                // пополнение баланса
-                store.addFunds(email, faker.number()
-                        .numberBetween(5000, 100000));
-            } catch (DuplicateSubscriptionException |
-                     SubscriptionNotFoundException e) {
-
-                System.out.println("[ERROR] " + e.getMessage());
+                store.registerTent(email, phone, tent);
+                if (i < count - 1) {
+                    store.addFunds(email, tent.calculateFinalPrice()
+                            + faker.number().numberBetween(5000, 100000));
+                }
+            } catch (DuplicateSubscriptionException | SubscriptionNotFoundException e) {
+                throw new IllegalStateException("Не удалось подготовить тестового клиента " + email, e);
             }
         }
-
-        System.out.println("Сгенерировано клиентов: "
-                + store.getDatabase().size());
+        System.out.println("Сгенерировано клиентов: " + count);
     }
 }

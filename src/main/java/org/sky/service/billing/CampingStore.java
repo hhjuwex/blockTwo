@@ -3,20 +3,24 @@ package org.sky.service.billing;
 import org.sky.service.exception.DuplicateSubscriptionException;
 import org.sky.service.exception.InsufficientFundsException;
 import org.sky.service.exception.InvalidEmailException;
+import org.sky.service.exception.InvalidSubscriptionException;
 import org.sky.service.exception.PromoCodeExpiredException;
 import org.sky.service.exception.SubscriptionNotFoundException;
+import org.sky.service.model.CorporateTent;
+import org.sky.service.model.Rental;
 import org.sky.service.model.SleepingBag;
 import org.sky.service.model.Tent;
+import org.sky.service.repository.TentRepository;
 import org.sky.service.service.NotificationService;
 
 import java.time.Clock;
 import java.time.LocalDate;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public class CampingStore {
 
@@ -27,28 +31,29 @@ public class CampingStore {
             "^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$"
     );
 
-    // Реестр клиентов: Email -> арендуемая палатка
-    private final Map<String, Tent> database = new HashMap<>();
-
-    // Баланс каждого зарегистрированного клиента
-    private final Map<String, Double> balances = new HashMap<>();
-
+    private final TentRepository repository;
     private final NotificationService notificationService;
     private final Clock clock;
 
-    public CampingStore(NotificationService notificationService) {
-        this(notificationService, Clock.systemDefaultZone());
+    public CampingStore(NotificationService notificationService, TentRepository repository) {
+        this(notificationService, repository, Clock.systemDefaultZone());
     }
 
-    CampingStore(NotificationService notificationService, Clock clock) {
+    CampingStore(NotificationService notificationService, TentRepository repository, Clock clock) {
         this.notificationService = notificationService;
+        this.repository = repository;
         this.clock = clock;
     }
 
     // Регистрация клиента
     public void registerTent(String email, Tent tent)
             throws DuplicateSubscriptionException {
+        registerTent(email, null, tent);
+    }
 
+    // Сначала проверяем данные клиента, только потом отдаём аренду в репозиторий.
+    public void registerTent(String email, String phone, Tent tent)
+            throws DuplicateSubscriptionException {
         String normalizedEmail = normalizeEmail(email);
 
         if (tent == null) {
@@ -57,15 +62,23 @@ public class CampingStore {
             );
         }
 
-        if (database.containsKey(normalizedEmail)) {
-            throw new DuplicateSubscriptionException(
-                    "Клиент с Email " + normalizedEmail
-                            + " уже зарегистрирован."
-            );
+        // Builder может создать объект в обход проверок обычного конструктора.
+        if (tent.getName() == null || tent.getName().isBlank()
+                || tent.getSize() == null || tent.getSize().isBlank()
+                || !Double.isFinite(tent.getBasePrice()) || tent.getBasePrice() <= 0
+                || (tent instanceof CorporateTent corporate && corporate.getTentsCount() < 1)) {
+            throw new InvalidSubscriptionException("Проверьте имя, размер, цену и количество палаток.");
         }
-
-        database.put(normalizedEmail, tent);
-        balances.put(normalizedEmail, 0.0);
+        if (phone != null && !phone.matches("(?:\\+7|8)\\d{10}")) {
+            throw new InvalidSubscriptionException("Некорректный телефон: " + phone);
+        }
+        for (SleepingBag bag : tent.getAppliedBags()) {
+            if (bag.getName() == null || bag.getName().isBlank()
+                    || !Double.isFinite(bag.getBasePrice()) || bag.getBasePrice() < 0) {
+                throw new InvalidSubscriptionException("Проверьте название и цену спальника.");
+            }
+        }
+        repository.save(new Rental(normalizedEmail, phone, tent));
 
         System.out.println(
                 "Клиент зарегистрирован: " + normalizedEmail
@@ -78,21 +91,18 @@ public class CampingStore {
 
         String normalizedEmail = normalizeEmail(email);
 
-        if (!database.containsKey(normalizedEmail)) {
-            throw new SubscriptionNotFoundException(
-                    "Клиент " + normalizedEmail
-                            + " не зарегистрирован."
-            );
-        }
-
         if (!Double.isFinite(amount) || amount <= 0) {
             throw new IllegalArgumentException(
                     "Сумма пополнения должна быть больше нуля."
             );
         }
 
-        double currentBalance = balances.get(normalizedEmail);
-        balances.put(normalizedEmail, currentBalance + amount);
+        if (!repository.credit(normalizedEmail, amount)) {
+            throw new SubscriptionNotFoundException(
+                    "Клиент " + normalizedEmail
+                            + " не зарегистрирован."
+            );
+        }
     }
 
     // Проведение оплаты по Email
@@ -102,30 +112,25 @@ public class CampingStore {
 
         String normalizedEmail = normalizeEmail(email);
 
-        Tent tent = database.get(normalizedEmail);
+        Rental rental = repository.findByEmail(normalizedEmail);
 
-        if (tent == null) {
+        if (rental == null) {
             throw new SubscriptionNotFoundException(
                     "Пользователь с email " + normalizedEmail
                             + " не зарегистрирован в CampingStore."
             );
         }
 
-        // Рассчитываем стоимость всей аренды
+        // Повторно считаем цену при оплате, чтобы проверить срок промокода на сегодня.
+        Tent tent = rental.tent();
         double finalPrice = tent.calculatePaymentPrice(LocalDate.now(clock));
 
-        double balance = balances.get(normalizedEmail);
-
-        // Проверяем достаточность средств
-        if (balance < finalPrice) {
+        if (!repository.debit(normalizedEmail, finalPrice)) {
             throw new InsufficientFundsException(
-                    "Недостаточно средств! Баланс: "
-                            + balance + ", требуется: " + finalPrice
+                    "Недостаточно средств! Баланс: " + repository.getBalance(normalizedEmail)
+                            + ", требуется: " + finalPrice
             );
         }
-
-        // Списываем средства
-        balances.put(normalizedEmail, balance - finalPrice);
 
         // Обновляем глобальную статистику
         totalRevenue += finalPrice;
@@ -172,23 +177,28 @@ public class CampingStore {
 
     public double getBalance(String email) {
         String normalizedEmail = normalizeEmail(email);
-        return balances.getOrDefault(normalizedEmail, 0.0);
+        return repository.getBalance(normalizedEmail);
     }
 
-    public Map<String, Tent> getDatabase() {
-        return database;
+    public List<Rental> getRentals() {
+        return repository.findAll();
+    }
+
+    // Аналитика осталась на Stream API, список палаток берём из H2.
+    private Stream<Tent> tents() {
+        return getRentals().stream().map(Rental::tent);
     }
 
     // 1. Поиск VIP-клиентов с чеком выше заданной суммы
     public List<Tent> findVipClients(double minAmount) {
-        return database.values().stream()
+        return tents()
                 .filter(tent -> tent.calculateFinalPrice() > minAmount)
                 .toList();
     }
 
     // 2. Прогнозируемая выручка по всей базе
     public double calculateTotalRevenue() {
-        double total = database.values().stream()
+        double total = tents()
                 .mapToDouble(Tent::calculateFinalPrice)
                 .sum();
         return Math.round(total * 100.0) / 100.0;
@@ -196,14 +206,14 @@ public class CampingStore {
 
     // 3. Подсчет количества палаток определенного размера
     public long countBySize(String size) {
-        return database.values().stream()
+        return tents()
                 .filter(tent -> tent.getSize().equalsIgnoreCase(size))
                 .count();
     }
 
     // 4. Группировка палаток по размерам (Collectors.groupingBy)
     public Map<String, List<Tent>> groupTentsBySize() {
-        return database.values().stream()
+        return tents()
                 .collect(Collectors.groupingBy(Tent::getSize));
     }
 
