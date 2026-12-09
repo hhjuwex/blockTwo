@@ -106,7 +106,7 @@ public class CampingStore {
     }
 
     // Проведение оплаты по Email
-    public void processPaymentByEmail(String email)
+    public double processPaymentByEmail(String email)
             throws SubscriptionNotFoundException,
             InsufficientFundsException, PromoCodeExpiredException {
 
@@ -159,6 +159,7 @@ public class CampingStore {
         );
 
         notificationService.sendNotification(receipt, normalizedEmail);
+        return finalPrice;
     }
 
     // Проверка и нормализация Email

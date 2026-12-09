@@ -23,6 +23,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class TentRepository {
+    public static final String LOCAL_JDBC_URL = "jdbc:h2:./data/camping_store_db";
+
     private final String jdbcUrl;
 
     public TentRepository(String jdbcUrl) {

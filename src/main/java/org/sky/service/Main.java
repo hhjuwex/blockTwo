@@ -25,14 +25,13 @@ import java.util.List;
 import java.util.Locale;
 
 public class Main {
-    private static final String JDBC_URL = "jdbc:h2:./data/camping_store_db";
     private static final String EMPTY_BALANCE_EMAIL = "balance.demo@example.test";
     private static final String EXPIRED_PROMO_EMAIL = "promo.demo@example.test";
 
     public static void main(String[] args) {
         System.out.println("Аренда туристического снаряжения");
         try {
-            TentRepository repository = new TentRepository(JDBC_URL);
+            TentRepository repository = new TentRepository(TentRepository.LOCAL_JDBC_URL);
             repository.initDatabase();
             CampingStore store = new CampingStore(new EmailNotification(), repository);
             List<String> flags = Arrays.asList(args);
