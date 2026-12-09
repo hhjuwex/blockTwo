@@ -136,7 +136,7 @@ public class Main {
         System.out.println("\nEnd");
     }
 
-    // Метод-генератор тестовых клиентов с помощью библиотеки Datafaker
+    // Метод-генератор тестовых клиентов с помощью библиотеки datafaker
     private static void generateTestUsers(CampingStore store, int count) {
 
         Faker faker = new Faker(new Locale("ru"));
