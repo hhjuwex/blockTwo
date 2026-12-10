@@ -102,6 +102,12 @@
                 <version>0.0.8</version>
                 <configuration>
                     <mainClass>org.sky.service.CampingStoreApp</mainClass>
+                    <!-- JavaFX запускается отдельным процессом, поэтому задаём кодировку и для его журнала. -->
+                    <options>
+                        <option>-Dfile.encoding=UTF-8</option>
+                        <option>-Dstdout.encoding=UTF-8</option>
+                        <option>-Dstderr.encoding=UTF-8</option>
+                    </options>
                 </configuration>
             </plugin>
 

@@ -28,13 +28,15 @@
         <TableView fx:id="rentalsTable">
             <placeholder><Label text="В базе пока нет аренд"/></placeholder>
             <columns>
+                <TableColumn fx:id="indexColumn" text="№" minWidth="42.0" maxWidth="42.0" sortable="false"/>
                 <TableColumn fx:id="emailColumn" text="Email клиента" prefWidth="170.0"/>
                 <TableColumn fx:id="phoneColumn" text="Телефон" prefWidth="130.0"/>
                 <TableColumn fx:id="nameColumn" text="Клиент / Компания" prefWidth="170.0"/>
-                <TableColumn fx:id="typeColumn" text="Тип" prefWidth="110.0"/>
-                <TableColumn fx:id="sizeColumn" text="Размер" prefWidth="90.0"/>
-                <TableColumn fx:id="priceColumn" text="К оплате (руб.)" prefWidth="110.0"/>
+                <TableColumn fx:id="typeColumn" text="Тип" minWidth="102.0" prefWidth="110.0"/>
+                <TableColumn fx:id="sizeColumn" text="Размер" minWidth="84.0" prefWidth="90.0"/>
+                <TableColumn fx:id="priceColumn" text="К оплате (руб.)" minWidth="108.0" prefWidth="115.0"/>
                 <TableColumn fx:id="bagsColumn" text="Спальники" prefWidth="200.0"/>
+                <TableColumn fx:id="statusColumn" text="Статус" minWidth="105.0" prefWidth="115.0"/>
             </columns>
         </TableView>
     </center>

@@ -1,6 +1,7 @@
 package org.sky.service.ui;
 
 import javafx.beans.property.ReadOnlyDoubleWrapper;
+import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -36,6 +37,7 @@ public class MainController {
     private static final String CORPORATE = "Корпоративная";
 
     @FXML private TableView<Rental> rentalsTable;
+    @FXML private TableColumn<Rental, Void> indexColumn;
     @FXML private TableColumn<Rental, String> emailColumn;
     @FXML private TableColumn<Rental, String> phoneColumn;
     @FXML private TableColumn<Rental, String> nameColumn;
@@ -43,6 +45,7 @@ public class MainController {
     @FXML private TableColumn<Rental, String> sizeColumn;
     @FXML private TableColumn<Rental, Number> priceColumn;
     @FXML private TableColumn<Rental, String> bagsColumn;
+    @FXML private TableColumn<Rental, Boolean> statusColumn;
     @FXML private Label clientCountLabel;
     @FXML private Label forecastLabel;
 
@@ -87,6 +90,29 @@ public class MainController {
             }
         });
         bagsColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(bagNames(cell.getValue().tent())));
+
+        // Номер — это позиция в таблице. Статус приходит из базы вместе с арендой.
+        indexColumn.setCellFactory(column -> new TableCell<>() {
+            @Override
+            protected void updateItem(Void value, boolean empty) {
+                super.updateItem(value, empty);
+                setText(empty ? null : Integer.toString(getIndex() + 1));
+            }
+        });
+        statusColumn.setCellValueFactory(cell -> new ReadOnlyBooleanWrapper(cell.getValue().paid()).asObject());
+        statusColumn.setCellFactory(column -> new TableCell<>() {
+            @Override
+            protected void updateItem(Boolean paid, boolean empty) {
+                super.updateItem(paid, empty);
+                if (empty || paid == null) {
+                    setText(null);
+                    setStyle("");
+                    return;
+                }
+                setText(paid ? "Оплачено" : "Не оплачено");
+                setStyle(paid ? "-fx-text-fill: #2e7d32; -fx-font-weight: bold;" : "-fx-text-fill: #c62828;");
+            }
+        });
 
         rentalsTable.getSelectionModel().selectedItemProperty().addListener((observable, previous, selected) -> {
             if (selected != null) {

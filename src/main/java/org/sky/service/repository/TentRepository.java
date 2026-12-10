@@ -188,7 +188,7 @@ public class TentRepository {
                 }
             }
         }
-        return new Rental(email, row.getString("phone"), tent);
+        return new Rental(email, row.getString("phone"), tent, row.getBoolean("paid"));
     }
 
     public double getBalance(String email) {
@@ -217,8 +217,8 @@ public class TentRepository {
     }
 
     public boolean debit(String email, double amount) {
-        // Проверка баланса и списание идут одним запросом, чтобы два платежа не ушли в минус.
-        String sql = "UPDATE rentals SET balance = balance - ? WHERE email = ? AND balance >= ?";
+        // Ставим статус только вместе с успешным списанием. При нехватке денег строка не меняется.
+        String sql = "UPDATE rentals SET balance = balance - ?, paid = TRUE WHERE email = ? AND balance >= ?";
         try (Connection connection = openConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setDouble(1, amount);

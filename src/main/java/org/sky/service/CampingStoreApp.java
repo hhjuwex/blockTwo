@@ -34,9 +34,9 @@ public class CampingStoreApp extends Application {
         MainController controller = loader.getController();
 
         stage.setTitle("CampingStore — управление арендой");
-        stage.setMinWidth(1040);
+        stage.setMinWidth(1120);
         stage.setMinHeight(700);
-        stage.setScene(new Scene(root, 1180, 760));
+        stage.setScene(new Scene(root, 1280, 760));
         stage.show();
         controller.setStore(store);
     }
